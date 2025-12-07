@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UMC 은퇴 시뮬레이터 - v14.16 Mobile Optimized</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/prop-types/prop-types.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        body { font-family: 'Pretendard', system-ui, sans-serif; background-color: #f8fafc; color: #334155; font-size: 14px; }
+        .card { @apply bg-white rounded-xl shadow-sm border border-slate-200 p-4 lg:p-5; }
+        .section-header { @apply text-base font-bold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-100 pb-3; }
+        .input-group { @apply flex flex-col gap-1.5 mb-3; }
+        .input-label { @apply text-[11px] font-bold text-slate-500 uppercase tracking-wide flex justify-between items-center; }
+        .input-field { @apply w-full px-2 py-2 lg:py-1.5 border border-slate-300 rounded-md text-sm font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition bg-slate-50 focus:bg-white text-right; }
+        
+        input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type=number] { -moz-appearance: textfield; }
+
+        .btn { @apply px-4 py-2 rounded-md text-sm font-bold transition-all active:scale-95 flex items-center justify-center gap-2 whitespace-nowrap; }
+        .btn-primary { @apply bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm shadow-indigo-200; }
+        .btn-secondary { @apply bg-white text-slate-600 border border-slate-200 hover:bg-slate-50; }
+        .btn-danger-ghost { @apply text-red-500 hover:bg-red-50 hover:text-red-700 px-2 py-1 rounded transition-colors; }
+        .btn-sm { @apply px-2 py-1 text-xs; }
+        
+        .table-container { @apply w-full overflow-x-auto rounded-lg border border-slate-200 shadow-sm bg-white; }
+        .data-table { @apply w-full text-center text-xs border-collapse table-fixed; } 
+        .data-table th { @apply bg-slate-50 text-slate-500 font-bold py-3 px-1 whitespace-nowrap sticky top-0 z-10 border-b border-slate-200 text-[10px] uppercase tracking-wider text-center; }
+        .data-table td { @apply py-2 px-1 border-b border-slate-100 text-slate-700 transition-colors align-middle truncate; }
+        .data-table tr:hover td { @apply bg-indigo-50/50 text-indigo-900; }
+        
+        .editable-cell { @apply cursor-pointer hover:bg-amber-100 border border-transparent hover:border-amber-400 rounded px-1 transition-all text-indigo-700 font-bold; }
+        .editable-input { @apply w-full bg-amber-50 border border-amber-400 rounded text-center focus:ring-2 focus:ring-amber-500 outline-none py-1 text-indigo-800 font-bold; }
+        .overridden { @apply text-blue-600 font-extrabold bg-blue-100 rounded px-1 border border-blue-200; }
+        
+        .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+
+        .phase-card { @apply border rounded-lg p-3 relative overflow-hidden transition-all hover:shadow-md bg-white; }
+        .phase-badge { @apply absolute top-0 right-0 px-2 py-1 text-[10px] font-bold rounded-bl-lg; }
+        .reinvest-input { @apply w-12 text-right border rounded px-1 py-0.5 font-bold text-xs focus:ring-2 focus:ring-indigo-500 outline-none; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-sm bg-slate-50 text-slate-900">
+    <div id="root" class="h-full flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect, Component } = React;
+        const RechartsLib = window.Recharts || { AreaChart: () => null, Area: () => null, XAxis: () => null, YAxis: () => null, CartesianGrid: () => null, Tooltip: () => null, Legend: () => null, ResponsiveContainer: ({children})=><div>{children}</div>, ReferenceLine: () => null };
+        const { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } = RechartsLib;
+
+        class ErrorBoundary extends Component {
+            constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+            static getDerivedStateFromError(error) { return { hasError: true, error }; }
+            componentDidCatch(error, errorInfo) { console.error("Uncaught error:", error, errorInfo); }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div className="flex flex-col items-center justify-center h-screen bg-red-50 text-red-900 p-8 text-center">
+                            <h1 className="text-2xl font-bold mb-4">앗! 오류가 발생했습니다.</h1>
+                            <p className="mb-6 text-sm">{this.state.error && this.state.error.toString()}</p>
+                            <button onClick={() => { localStorage.removeItem('sim_v14_16_mobile'); window.location.reload(); }} className="px-6 py-3 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 shadow-lg transition-all">
+                                데이터 초기화 및 복구
+                            </button>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        const INITIAL_DATA = {
+            config: { startYear: 2026, baseYear: 2026, startAge: 39, retireAge: 67, endAge: 95, inflation: 2.0 },
+            house: { price: 500000, growth: 1.0, downPay: 20, buyAge: 65, mortgageRate: 6.5, mortgageTerm: 30, taxRate: 1.5, maintRate: 1.0 },
+            expense: { living: 3000, medical: 500, travel: 4500, flexMonthly: 287, socSec: 2500 },
+            umc: { salary: 57200, growth: 3.0, pRate: 1.35, crsp: 8343, umpip: 18765, compass: 0, return: 6.0, bojeon: true, compassRate: 10.5, umpipRate: 7.0 },
+            etf: { 
+                monthly: 500, 
+                increase: 50,
+                initialTotal: 500, 
+                assets: [
+                    { id: 'voo', name: 'VOO', rate: 8.0, dividendRate: 1.5 },
+                    { id: 'qqqm', name: 'QQQM', rate: 10.0, dividendRate: 0.6 },
+                    { id: 'smh', name: 'SMH', rate: 12.0, dividendRate: 0.4 },
+                    { id: 'schd', name: 'SCHD', rate: 4.0, dividendRate: 3.5 },
+                    { id: 'jepi', name: 'JEPI', rate: 2.0, dividendRate: 7.0 }, 
+                    { id: 'vti', name: 'VTI', rate: 8.0, dividendRate: 1.5 }
+                ],
+                phases: [
+                    { 
+                        id: 1, name: '1단계: 몸집 불리기 (공격)', startYear: 2026, endYear: 2045, color: 'rose', 
+                        alloc: { 'qqqm': 50, 'voo': 30, 'smh': 20 },
+                        reinvestRates: { 'voo': 100, 'qqqm': 100, 'smh': 100, 'schd': 100, 'jepi': 100, 'vti': 100 } 
+                    },
+                    { 
+                        id: 2, name: '2단계: 자산 안정 (중립)', startYear: 2046, endYear: 2049, color: 'amber', 
+                        alloc: { 'voo': 50, 'schd': 30, 'qqqm': 20 },
+                        reinvestRates: { 'voo': 100, 'qqqm': 100, 'smh': 100, 'schd': 100, 'jepi': 100, 'vti': 100 } 
+                    },
+                    { 
+                        id: 3, name: '3단계: 현금 확보 (주택)', startYear: 2050, endYear: 2053, color: 'blue', 
+                        alloc: { 'voo': 40, 'schd': 40, 'jepi': 20 },
+                        reinvestRates: { 'voo': 100, 'qqqm': 100, 'smh': 100, 'schd': 50, 'jepi': 50, 'vti': 100 } 
+                    },
+                    { 
+                        id: 4, name: '4단계: 노후 안정 (수비)', startYear: 2054, endYear: 2082, color: 'emerald', 
+                        alloc: { 'jepi': 50, 'schd': 30, 'voo': 20 },
+                        reinvestRates: { 'voo': 100, 'qqqm': 100, 'smh': 100, 'schd': 20, 'jepi': 40, 'vti': 100 } 
+                    }
+                ],
+                extras: [],
+                rateChanges: []
+            },
+            hsa: { cash: 3200, invest: 1325, inflow: 2000, return: 6.0 },
+            strategy: { r_compass: 50, r_umpip: 20, r_etf: 30 },
+            overrides: {} 
+        };
+        
+        const round5 = (n) => Math.round(n / 5) * 5;
+
+        const EditableCell = ({ value, displayValue, onChange, isOverridden }) => {
+            const [isEditing, setIsEditing] = useState(false);
+            const [tempVal, setTempVal] = useState(value);
+            useEffect(() => { setTempVal(value); }, [value]);
+            const handleBlur = () => { setIsEditing(false); if (tempVal !== value) onChange(tempVal); };
+            const handleKeyDown = (e) => { if (e.key === 'Enter') handleBlur(); };
+            if (isEditing) return <input autoFocus type="number" className="editable-input" value={tempVal} onChange={(e)=>setTempVal(e.target.value)} onBlur={handleBlur} onKeyDown={handleKeyDown} />;
+            return <div onClick={()=>setIsEditing(true)} className={`editable-cell ${isOverridden?'overridden':''}`} title="직접 수정">{displayValue}</div>;
+        };
+
+        const App = () => {
+            const [tab, setTab] = useState('master');
+            const [viewMode, setViewMode] = useState('real');
+            const [isSidebarOpen, setIsSidebarOpen] = useState(false); // Mobile Sidebar State
+
+            const [data, setData] = useState(() => {
+                try { 
+                    const saved = JSON.parse(localStorage.getItem('sim_v14_16_mobile'));
+                    if (saved) {
+                        if (saved.config === undefined && saved.global) saved.config = saved.global;
+                        if (saved.etf.initialTotal === undefined) saved.etf.initialTotal = 500;
+                        
+                        if (saved.etf.phases.length === 3) {
+                             const p1 = saved.etf.phases[0];
+                             const p2 = { ...saved.etf.phases[1], name: '2단계: 자산 안정 (중립)', endYear: 2049, color: 'amber' };
+                             const p3 = {
+                                id: 3, name: '3단계: 현금 확보 (주택)', startYear: 2050, endYear: 2053, color: 'blue',
+                                alloc: { 'voo': 40, 'schd': 40, 'jepi': 20 },
+                                reinvestRates: { 'voo': 100, 'qqqm': 100, 'smh': 100, 'schd': 50, 'jepi': 50, 'vti': 100 }
+                             };
+                             const p4 = { ...saved.etf.phases[2], id: 4, name: '4단계: 노후 안정 (수비)', startYear: 2054, endYear: 2082, color: 'emerald' };
+                             saved.etf.phases = [p1, p2, p3, p4];
+                        }
+
+                        if (saved.umc) {
+                            if (saved.umc.compassRate === undefined) saved.umc.compassRate = 10.5;
+                            if (saved.umc.umpipRate === undefined) saved.umc.umpipRate = 7.0;
+                        }
+
+                        saved.etf.phases = saved.etf.phases.map(p => {
+                            if (p.reinvestFlags) {
+                                const newRates = {};
+                                Object.keys(p.reinvestFlags).forEach(k => {
+                                    newRates[k] = p.reinvestFlags[k] ? 100 : 0;
+                                });
+                                const mergedRates = { ...p.reinvestRates, ...newRates };
+                                delete p.reinvestFlags;
+                                return { ...p, reinvestRates: mergedRates };
+                            }
+                            if (!p.reinvestRates) p.reinvestRates = {};
+                            return p;
+                        });
+                        if (!saved.etf.extras) saved.etf.extras = [];
+                        if (!saved.etf.rateChanges) saved.etf.rateChanges = [];
+                    }
+                    return saved || INITIAL_DATA; 
+                } catch { return INITIAL_DATA; }
+            });
+
+            const [extraYear, setExtraYear] = useState(data.config.startYear);
+            const [extraAmount, setExtraAmount] = useState(1000);
+            const [extraAsset, setExtraAsset] = useState(data.etf.assets[0]?.id || 'voo');
+            const [newAsset, setNewAsset] = useState({ name: '', rate: 7.0 });
+            const [ovYear, setOvYear] = useState(data.config.startYear);
+            const [ovAmount, setOvAmount] = useState('');
+            const [ovTarget, setOvTarget] = useState('compass'); 
+            const [ovType, setOvType] = useState('balance');
+
+            useEffect(() => { localStorage.setItem('sim_v14_16_mobile', JSON.stringify(data)); }, [data]);
+            useEffect(() => { if(data.etf.assets.length > 0 && !extraAsset) setExtraAsset(data.etf.assets[0].id); }, [data.etf.assets]);
+
+            const fmt = (n, year) => {
+                let val = n;
+                if (viewMode === 'real' && year) {
+                    const yearsDiff = year - data.config.baseYear;
+                    val = n / Math.pow(1 + data.config.inflation / 100, yearsDiff);
+                }
+                return new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:0}).format(val);
+            };
+
+            const simpleFmt = (n) => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:0}).format(n);
+
+            const getAnnualYield = (currVal, prevVal, annualContrib) => {
+                if (!prevVal || prevVal === 0) return '-';
+                const profit = currVal - prevVal - annualContrib;
+                const yieldPct = (profit / prevVal) * 100;
+                return `${yieldPct >= 0 ? '+' : ''}${yieldPct.toFixed(1)}%`;
+            };
+
+            const update = (sec, f, v) => setData(p => ({ ...p, [sec]: { ...p[sec], [f]: Number(v) } }));
+            const updateDeep = (sec, f, v) => setData(p => ({ ...p, [sec]: { ...p[sec], [f]: v } }));
+            
+            const updateRate = (sec, f, v) => {
+                let realRate = Number(v);
+                if (viewMode === 'nominal') realRate = realRate - data.config.inflation;
+                update(sec, f, realRate);
+            };
+
+            const updateAssetRate = (id, field, v) => {
+                let val = Number(v);
+                if (field === 'rate' && viewMode === 'nominal') val = val - data.config.inflation;
+                const newAssets = data.etf.assets.map(a => a.id === id ? {...a, [field]: val} : a);
+                updateDeep('etf', 'assets', newAssets);
+            };
+            
+            const getDisplayRate = (realRate) => {
+                if (realRate === undefined || realRate === null) return 0;
+                if (viewMode === 'nominal') return Number((realRate + data.config.inflation).toFixed(2));
+                return Number(realRate.toFixed(2));
+            };
+
+            const setOverride = (year, assetId, displayVal, type = 'balance') => {
+                const key = type === 'rate' ? `${year}_${assetId}_rate` : `${year}_${assetId}`;
+                const newOverrides = { ...data.overrides };
+                if (displayVal === '' || displayVal === null || isNaN(displayVal)) {
+                    delete newOverrides[key];
+                } else {
+                    let val = Number(displayVal);
+                    if (type === 'balance' && viewMode === 'real') {
+                        const yearsDiff = year - data.config.baseYear;
+                        val = val * Math.pow(1 + data.config.inflation / 100, yearsDiff);
+                    } else if (type === 'rate' && viewMode === 'nominal') {
+                        val = val - data.config.inflation;
+                    }
+                    newOverrides[key] = val;
+                }
+                setData(p => ({ ...p, overrides: newOverrides }));
+            };
+
+            const addNewAsset = () => {
+                if(!newAsset.name || data.etf.assets.find(a => a.name === newAsset.name)) return;
+                const newId = newAsset.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+                updateDeep('etf', 'assets', [...data.etf.assets, { id: newId, ...newAsset, rate:Number(newAsset.rate), dividendRate: 0 }]);
+                setNewAsset({ name: '', rate: 7.0 });
+            };
+
+            const removeAsset = (assetId) => {
+                if (data.etf.assets.length <= 1) { alert("최소 1개의 자산은 유지해야 합니다."); return; }
+                if (!confirm("정말 이 자산을 삭제하시겠습니까? 관련 설정도 함께 초기화됩니다.")) return;
+                const newAssets = data.etf.assets.filter(a => a.id !== assetId);
+                const newPhases = data.etf.phases.map(p => {
+                    const newAlloc = { ...p.alloc }; delete newAlloc[assetId];
+                    const newRates = { ...p.reinvestRates }; delete newRates[assetId];
+                    return { ...p, alloc: newAlloc, reinvestRates: newRates };
+                });
+                const newOverrides = { ...data.overrides };
+                Object.keys(newOverrides).forEach(key => { if (key.includes(`_${assetId}`)) delete newOverrides[key]; });
+                setData(prev => ({ ...prev, etf: { ...prev.etf, assets: newAssets, phases: newPhases }, overrides: newOverrides }));
+            };
+
+            const addExtraContribution = () => {
+                if (!extraAmount || extraAmount <= 0) return;
+                const newExtras = [...data.etf.extras, { id: Date.now(), year: Number(extraYear), assetId: extraAsset, amount: Number(extraAmount) }];
+                updateDeep('etf', 'extras', newExtras);
+                setExtraAmount(0);
+            };
+
+            const removeExtraContribution = (id) => { updateDeep('etf', 'extras', data.etf.extras.filter(e => e.id !== id)); };
+            
+            const updatePhaseAlloc = (phaseId, assetId, val) => {
+                const newPhases = data.etf.phases.map(p => {
+                    if (p.id === phaseId) { return { ...p, alloc: { ...p.alloc, [assetId]: Number(val) } }; }
+                    return p;
+                });
+                updateDeep('etf', 'phases', newPhases);
+            };
+
+            const updatePhaseReinvest = (phaseId, assetId, val) => {
+                const newPhases = data.etf.phases.map(p => {
+                    if (p.id === phaseId) {
+                        return { ...p, reinvestRates: { ...p.reinvestRates, [assetId]: Number(val) } };
+                    }
+                    return p;
+                });
+                updateDeep('etf', 'phases', newPhases);
+            };
+            
+            const updatePhaseYear = (phaseId, field, val) => {
+                const newPhases = data.etf.phases.map(p => p.id === phaseId ? { ...p, [field]: Number(val) } : p);
+                updateDeep('etf', 'phases', newPhases);
+            };
+
+            const getPhaseDesc = (phase, assets) => {
+                const parts = [];
+                const sortedAssets = assets.filter(a => phase.alloc[a.id] > 0).sort((a,b) => (phase.alloc[b.id]||0) - (phase.alloc[a.id]||0));
+                sortedAssets.forEach(a => { parts.push(`${a.name} ${phase.alloc[a.id]}%`); });
+                if (parts.length === 0) return '자산 배분 미설정';
+                return parts.join(' / ');
+            };
+
+            const calculateBridgePlan = useMemo(() => {
+                const { config, house } = data;
+                const buyYear = config.startYear + (house.buyAge - config.startAge);
+                const yearsToBuy = buyYear - config.baseYear;
+                const houseNominalGrowthRate = config.inflation + house.growth;
+                const housePrice2052 = house.price * Math.pow(1 + houseNominalGrowthRate/100, yearsToBuy);
+                
+                const downPay2052 = housePrice2052 * (house.downPay / 100);
+                const loanPrincipal = housePrice2052 - downPay2052;
+                const mr = house.mortgageRate / 100 / 12;
+                const totalPmts = house.mortgageTerm * 12;
+                const monthlyMort = (mr > 0 && totalPmts > 0) ? (loanPrincipal * mr * Math.pow(1+mr, totalPmts)) / (Math.pow(1+mr, totalPmts) - 1) : (loanPrincipal > 0 ? loanPrincipal / totalPmts : 0);
+                
+                const annualMortgage = monthlyMort * 12;
+                const tax2052 = housePrice2052 * (house.taxRate / 100);
+                const maint2052 = housePrice2052 * (house.maintRate / 100);
+                const totalCost2052 = downPay2052 + annualMortgage + tax2052 + maint2052;
+                
+                const housePrice2053 = housePrice2052 * (1 + houseNominalGrowthRate/100);
+                const tax2053 = housePrice2053 * (house.taxRate / 100);
+                const maint2053 = housePrice2053 * (house.maintRate / 100);
+                const totalCost2053 = annualMortgage + tax2053 + maint2053;
+
+                const totalBridgeNeed = totalCost2052 + totalCost2053;
+                const monthlyWithdrawal = totalBridgeNeed / 24;
+                return { buyYear, totalBridgeNeed, monthlyWithdrawal };
+            }, [data.config, data.house]);
+
+            const sim = useMemo(() => {
+                const { config, house, expense, umc, etf, hsa, strategy, overrides = {} } = data;
+                const res = [];
+                const years = config.endAge - config.startAge;
+                
+                var bal = { compass: umc.compass, umpip: umc.umpip, crsp: umc.crsp, hsaCash: hsa.cash, hsaInv: hsa.invest, accumulatedDivCash: 0 };
+                var prin = { compass: umc.compass, umpip: umc.umpip, crsp: umc.crsp, hsa: hsa.cash + hsa.invest };
+                
+                const initialPhase = etf.phases.find(p => p.startYear === config.startYear) || etf.phases[0];
+                etf.assets.forEach(a => {
+                    const allocPct = (initialPhase.alloc[a.id] || 0) / 100;
+                    bal[a.id] = etf.initialTotal * allocPct;
+                    prin[a.id] = etf.initialTotal * allocPct;
+                });
+                
+                var bridgeReserve = 0; 
+                const { buyYear, monthlyWithdrawal } = calculateBridgePlan;
+                const bridgeDrawStartYear = buyYear - 2;
+                var salary = umc.salary;
+                var etfMon = etf.monthly;
+                var compassBaseMon = 150;
+
+                const houseBuyYear = config.startYear + (house.buyAge - config.startAge);
+                const houseYearsToBuy = houseBuyYear - config.baseYear; 
+                const houseNominalGrowthRate = config.inflation + house.growth; 
+                const houseNominalPrice = house.price * Math.pow(1 + houseNominalGrowthRate/100, houseYearsToBuy);
+                const downPayNominal = houseNominalPrice * (house.downPay / 100);
+                const loanPrincipal = houseNominalPrice - downPayNominal;
+                const mr = house.mortgageRate / 100 / 12;
+                const totalPmts = house.mortgageTerm * 12;
+                var monthlyMort = (mr > 0 && totalPmts > 0) ? (loanPrincipal * mr * Math.pow(1+mr, totalPmts)) / (Math.pow(1+mr, totalPmts) - 1) : (loanPrincipal > 0 ? loanPrincipal / totalPmts : 0);
+                var currentLoanBalance = loanPrincipal;
+                const parsonageBase = 10800;
+
+                for (let i = 0; i <= years; i++) {
+                    const year = config.startYear + i;
+                    const age = config.startAge + i;
+                    const retired = age >= config.retireAge; 
+                    const isWorking = !retired && age <= 66;
+
+                    let currentPhase = etf.phases.find(p => year >= p.startYear && year <= p.endYear) || etf.phases[etf.phases.length - 1];
+                    
+                    if (i > 0 && year === currentPhase.startYear) {
+                        const totalEtfBal = etf.assets.reduce((sum, a) => sum + bal[a.id], 0);
+                        const totalEtfPrin = etf.assets.reduce((sum, a) => sum + prin[a.id], 0);
+                        etf.assets.forEach(a => {
+                            const targetAlloc = (currentPhase.alloc[a.id] || 0) / 100;
+                            bal[a.id] = totalEtfBal * targetAlloc;
+                            prin[a.id] = totalEtfPrin * targetAlloc; 
+                        });
+                    }
+
+                    if (i > 0 && age <= 66) { salary *= (1 + umc.growth/100); compassBaseMon = round5(compassBaseMon * 1.02); }
+                    
+                    const yearsSinceStart = year - 2026;
+                    const infFactor = Math.pow(1 + config.inflation/100, yearsSinceStart);
+                    let flex = expense.flexMonthly * 12 * infFactor;
+                    const parsonageNominal = parsonageBase * Math.pow(1.02, Math.max(0, yearsSinceStart));
+                    const taxable = Math.max(0, salary - flex);
+                    const secaSalaryOnly = (taxable * 0.9235) * 0.153;
+                    const seca = ((taxable + parsonageNominal) * 0.9235) * 0.153;
+                    const pensionable = salary * umc.pRate;
+
+                    let c_umpip=0, c_hsa=0, c_compass=0, bonusCompass=0;
+                    if (isWorking) {
+                        const currentUmpipRate = umc.umpipRate !== undefined ? umc.umpipRate : 7.0;
+                        const currentCompassRate = umc.compassRate !== undefined ? umc.compassRate : 10.5;
+
+                        c_umpip = pensionable * (currentUmpipRate / 100);
+                        
+                        if (year === config.startYear) { c_compass = 8108; } 
+                        else {
+                            if (umc.bojeon) {
+                                const oldPlan = pensionable * 0.105;
+                                const newPlanBase = (compassBaseMon * 12) + (pensionable * 0.03);
+                                c_compass = newPlanBase;
+                                if (oldPlan > newPlanBase) { bonusCompass = (oldPlan - newPlanBase) / 2; c_compass += bonusCompass; }
+                            } else { 
+                                c_compass = pensionable * (currentCompassRate / 100); 
+                            }
+                        }
+                        if (i > 0) etfMon += etf.increase;
+                        c_hsa = hsa.inflow * infFactor;
+                    }
+
+                    const getEffNomRate = (base, aid) => {
+                        const k = `${year}_${aid}_rate`;
+                        const r = overrides[k] !== undefined ? overrides[k] : base;
+                        return ((1 + r/100) * (1 + config.inflation/100) - 1) * 100;
+                    };
+                    const getSimMonthly = (s, contrib, rateY, divY, reinRate) => {
+                        const rG = Math.pow(1 + rateY/100, 1/12) - 1;
+                        const rD = (divY/100)/12; 
+                        const mC = contrib/12;
+                        let c = s; let dSum = 0; let dCash = 0;
+                        for(let m=0;m<12;m++){
+                            c = c*(1+rG);
+                            let dv = c*rD; 
+                            dSum += dv;
+                            let rein = dv * (reinRate / 100);
+                            let cash = dv - rein;
+                            c += rein;
+                            dCash += cash;
+                            c += mC;
+                        }
+                        return { c, dSum, dCash };
+                    };
+
+                    const rUMC_Nominal = getEffNomRate(umc.return, 'umc');
+                    const rUMC_M = Math.pow(1+rUMC_Nominal/100, 1/12) - 1;
+                    const simSimple = (s, ctr) => { let c=s; let m=ctr/12; for(let k=0;k<12;k++)c=c*(1+rUMC_M)+m; return c; };
+                    
+                    bal.compass = simSimple(bal.compass, c_compass);
+                    prin.compass += c_compass;
+                    bal.umpip = simSimple(bal.umpip, c_umpip);
+                    prin.umpip += c_umpip;
+                    bal.crsp = bal.crsp * (1 + rUMC_Nominal/100);
+
+                    if (overrides[`${year}_compass`] !== undefined) bal.compass = overrides[`${year}_compass`];
+                    if (overrides[`${year}_umpip`] !== undefined) bal.umpip = overrides[`${year}_umpip`];
+                    if (overrides[`${year}_crsp`] !== undefined) bal.crsp = overrides[`${year}_crsp`];
+
+                    let annualEtfContribution = isWorking ? etfMon * 12 : 0;
+                    let etfContributions = {};
+                    etf.assets.forEach(a => { const allocPct = (currentPhase.alloc[a.id] || 0) / 100; etfContributions[a.id] = annualEtfContribution * allocPct; });
+                    
+                    let yearTotalDividendsGenerated = 0;
+                    let yearTotalCashFromDivs = 0;
+
+                    etf.assets.forEach(a => {
+                        let gRate = a.rate; let dRate = a.dividendRate;
+                        const rChg = (etf.rateChanges||[]).filter(rc => rc.assetId === a.id && rc.year <= year);
+                        const gChg = rChg.filter(rc => rc.type === 'growth').sort((a,b)=>b.year-a.year)[0];
+                        if(gChg) gRate = gChg.value;
+                        const dChg = rChg.filter(rc => rc.type === 'div').sort((a,b)=>b.year-a.year)[0];
+                        if(dChg) dRate = dChg.value;
+
+                        const rateKey = `${year}_${a.id}_rate`;
+                        const realGrowthRate = overrides[rateKey] !== undefined ? overrides[rateKey] : gRate;
+                        const nominalGrowthRate = ((1 + realGrowthRate/100) * (1 + config.inflation/100) - 1) * 100;
+                        const annualContrib = etfContributions[a.id] || 0;
+                        const reinvestRate = currentPhase.reinvestRates?.[a.id] ?? 100; 
+                        
+                        const res = getSimMonthly(bal[a.id], annualContrib, nominalGrowthRate, dRate, reinvestRate);
+                        
+                        bal[a.id] = res.c;
+                        prin[a.id] += annualContrib + (res.dSum - res.dCash); 
+                        yearTotalDividendsGenerated += res.dSum;
+                        yearTotalCashFromDivs += res.dCash;
+
+                        const extraForThis = etf.extras.filter(ex => ex.year === year && ex.assetId === a.id).reduce((sum, e) => sum + e.amount, 0);
+                        if (extraForThis > 0) { bal[a.id] += extraForThis; prin[a.id] += extraForThis; }
+                        if (overrides[`${year}_${a.id}`] !== undefined) bal[a.id] = overrides[`${year}_${a.id}`];
+                    });
+
+                    bal.accumulatedDivCash = (bal.accumulatedDivCash * (1 + config.inflation/100)) + yearTotalCashFromDivs;
+
+                    if (year === bridgeDrawStartYear || year === bridgeDrawStartYear + 1) {
+                         const annualBridgeDraw = monthlyWithdrawal * 12;
+                         let currentEtfTotal = etf.assets.reduce((sum, a) => sum + bal[a.id], 0);
+                         if (currentEtfTotal > 0) {
+                             etf.assets.forEach(a => {
+                                 const amount = annualBridgeDraw * (bal[a.id] / currentEtfTotal);
+                                 if (bal[a.id] >= amount) { bal[a.id] -= amount; prin[a.id] -= amount; } 
+                                 else { bal[a.id] = 0; }
+                             });
+                             bridgeReserve += annualBridgeDraw;
+                         }
+                    }
+
+                    const rHSA = getEffNomRate(hsa.return, 'hsa');
+                    bal.hsaInv *= (1 + rHSA/100); bal.hsaCash *= (1 + config.inflation/100);
+                    const hsaCapNominal = 5000 * infFactor;
+
+                    if (c_hsa > 0) {
+                        let toCash = 0, toInv = 0;
+                        if (bal.hsaCash >= hsaCapNominal) { toInv = c_hsa; } else { const cashPortion = c_hsa * 0.25; toCash = cashPortion; toInv = c_hsa - toCash; }
+                        bal.hsaCash += toCash; bal.hsaInv += toInv; prin.hsa += c_hsa;
+                    }
+                    if (overrides[`${year}_hsa_cash`] !== undefined) bal.hsaCash = overrides[`${year}_hsa_cash`];
+                    if (overrides[`${year}_hsa_inv`] !== undefined) bal.hsaInv = overrides[`${year}_hsa_inv`];
+
+                    let exp = { housing: 0, living: 0, medical: 0, travel: 0, mortgageP: 0, mortgageI: 0, houseTax: 0, houseMaint: 0, downPayment: 0 };
+                    let effectiveHousingCost = 0; 
+                    let travelUsed = 0;
+
+                    if (age === house.buyAge) {
+                        let needed = (house.price * Math.pow(1 + (config.inflation + house.growth)/100, year - config.baseYear)) * (house.downPay / 100);
+                        let coveredByReserve = Math.min(bridgeReserve, needed);
+                        bridgeReserve -= coveredByReserve; needed -= coveredByReserve;
+                        exp.downPayment = needed + coveredByReserve; 
+                        if (needed > 0) {
+                            let currentEtfTotal = etf.assets.reduce((sum, a) => sum + bal[a.id], 0);
+                            if (currentEtfTotal > 0) etf.assets.forEach(a => { const alloc = needed * (bal[a.id] / currentEtfTotal); bal[a.id] -= alloc; prin[a.id] -= alloc; });
+                        }
+                    }
+
+                    if (age >= house.buyAge) {
+                        const yearsOwned = age - house.buyAge;
+                        const currentHouseVal = (house.price * Math.pow(1 + (config.inflation + house.growth)/100, year - config.baseYear));
+                        exp.houseTax = currentHouseVal * (house.taxRate/100);
+                        exp.houseMaint = currentHouseVal * (house.maintRate/100);
+                        if (yearsOwned < house.mortgageTerm) {
+                            let annualPmt = 0, annualP = 0, annualI = 0;
+                            for (let m = 1; m <= 12; m++) {
+                                if (currentLoanBalance <= 0) break;
+                                const interestPmt = currentLoanBalance * mr;
+                                let principalPmt = monthlyMort - interestPmt;
+                                if (currentLoanBalance < principalPmt) principalPmt = currentLoanBalance;
+                                annualPmt += monthlyMort; annualP += principalPmt; annualI += interestPmt;
+                                currentLoanBalance -= principalPmt;
+                            }
+                            exp.mortgageP = annualP; exp.mortgageI = annualI; exp.housing += annualPmt;
+                        }
+                        exp.housing += exp.houseTax + exp.houseMaint;
+                        let coveredByReserve = Math.min(bridgeReserve, exp.housing);
+                        bridgeReserve -= coveredByReserve;
+                        effectiveHousingCost = exp.housing - coveredByReserve;
+                    }
+                    exp.housing += exp.downPayment; 
+
+                    if (retired) {
+                        exp.living = expense.living * 12 * infFactor;
+                        exp.medical = expense.medical * 12 * infFactor;
+                        exp.travel = expense.travel * infFactor;
+                    } else if (age === 66) { exp.living = expense.living * 12 * infFactor; }
+
+                    let livingDeficit = 0;
+                    if (retired) {
+                        let medBill = exp.medical;
+                        if (bal.hsaCash >= medBill) { bal.hsaCash -= medBill; medBill=0; }
+                        else { medBill-=bal.hsaCash; bal.hsaCash=0; if(bal.hsaInv >= medBill) { bal.hsaInv-=medBill; medBill=0; } else { medBill-=bal.hsaInv; bal.hsaInv=0; } }
+                        exp.living += medBill; 
+
+                        // 1. Travel Expense Logic (Cash -> UMPIP -> ETF)
+                        let travelBill = exp.travel;
+                        
+                        // Step A: Use Accumulated Cash
+                        if (bal.accumulatedDivCash > 0) { 
+                            const take = Math.min(bal.accumulatedDivCash, travelBill); 
+                            travelBill -= take; 
+                            bal.accumulatedDivCash -= take; 
+                            travelUsed += take;
+                        }
+                        
+                        // Step B: Use UMPIP (New priority)
+                        if (travelBill > 0 && bal.umpip > 0) { 
+                            const take = Math.min(bal.umpip, travelBill); 
+                            travelBill -= take; 
+                            bal.umpip -= take; 
+                            prin.umpip -= take; 
+                        }
+
+                        // Step C: Use ETF (Fallback)
+                        let currentEtfTotal = etf.assets.reduce((sum, a) => sum + bal[a.id], 0);
+                        if (currentEtfTotal > 0 && travelBill > 0) { 
+                            const take = Math.min(currentEtfTotal, travelBill); 
+                            travelBill -= take; 
+                            etf.assets.forEach(a => {
+                                const w = take * (bal[a.id] / currentEtfTotal);
+                                bal[a.id] -= w;
+                                prin[a.id] -= w;
+                            }); 
+                        }
+
+                        const ss = expense.socSec * 12 * infFactor; 
+                        livingDeficit = Math.max(0, exp.living - ss); 
+                        let coreBill = effectiveHousingCost + livingDeficit; 
+
+                        // 2. Living/Housing Expense Logic
+                        // Note: Accumulated Cash is preserved for Travel (not used here) as per logic v14.10
+                        // ETF withdrawal is strictly forbidden for coreBill/livingDeficit as per logic v14.13
+                        
+                        if (coreBill > 0) {
+                            const tCompass = coreBill * (strategy.r_compass / 100);
+                            const tUmpip = coreBill * (strategy.r_umpip / 100);
+                            // ETF strategy ignored for Core Bill
+                            
+                            let wCompass = Math.min(bal.compass, tCompass); bal.compass -= wCompass; prin.compass -= wCompass;
+                            let wUmpip = Math.min(bal.umpip, tUmpip); bal.umpip -= wUmpip; prin.umpip -= wUmpip;
+                            
+                            // ETF withdrawal for coreBill removed
+                            
+                            let deficit = coreBill - (wCompass+wUmpip);
+                            if (deficit > 0) {
+                                // ETF deficit cover removed - rely only on UMPIP and Compass for deficits
+                                if (deficit > 0) { let take = Math.min(bal.umpip, deficit); bal.umpip -= take; prin.umpip -= take; deficit -= take; }
+                                if (deficit > 0) { let take = Math.min(bal.compass, deficit); bal.compass -= take; prin.compass -= take; deficit -= take; }
+                            }
+                        }
+                    } else {
+                        let annualHousingCost = effectiveHousingCost; 
+                        if (annualHousingCost > 0) {
+                             let currentEtfTotal = etf.assets.reduce((sum, a) => sum + bal[a.id], 0);
+                             if (currentEtfTotal > 0) { etf.assets.forEach(a => { bal[a.id] -= annualHousingCost * (bal[a.id]/currentEtfTotal); }); }
+                        }
+                    }
+
+                    res.push({
+                        year, age, retired,
+                        v_compass: Math.round(bal.compass), p_compass: Math.round(prin.compass),
+                        v_umpip: Math.round(bal.umpip), p_umpip: Math.round(prin.umpip),
+                        v_crsp: Math.round(bal.crsp), p_crsp: Math.round(prin.crsp),
+                        v_etf_tot: Math.round(etf.assets.reduce((sum, a) => sum + bal[a.id], 0)),
+                        v_hsa_tot: Math.round(bal.hsaCash+bal.hsaInv), v_hsa_cash: Math.round(bal.hsaCash), v_hsa_inv: Math.round(bal.hsaInv),
+                        v_bridge_reserve: Math.round(bridgeReserve),
+                        v_accumulated_div_cash: Math.round(bal.accumulatedDivCash),
+                        div_generated_annual: Math.round(yearTotalDividendsGenerated),
+                        div_cash_annual: Math.round(yearTotalCashFromDivs),
+                        travel_used_from_cash: Math.round(travelUsed),
+                        inc_salary: isWorking ? Math.round(salary) : 0, 
+                        inc_bonus: isWorking ? Math.round(bonusCompass) : 0,
+                        inc_total: isWorking ? Math.round(salary + bonusCompass) : 0,
+                        val_pensionable: isWorking ? Math.round(pensionable) : 0,
+                        tax_seca: Math.round(seca), 
+                        val_parsonage: Math.round(parsonageNominal), 
+                        tax_seca_salary_only: Math.round(secaSalaryOnly),
+                        ...etf.assets.reduce((acc, a) => ({ ...acc, [`v_${a.id}`]: Math.round(bal[a.id]), [`p_${a.id}`]: Math.round(prin[a.id]) }), {}),
+                        exp_housing_total: Math.round(exp.housing), 
+                        exp_mortgage_principal: Math.round(exp.mortgageP), 
+                        exp_mortgage_interest: Math.round(exp.mortgageI),
+                        exp_house_tax: Math.round(exp.houseTax),
+                        exp_house_maint: Math.round(exp.houseMaint),
+                        exp_living_deficit: Math.round(livingDeficit),
+                        totalAssetValue: Math.round(bal.compass + bal.umpip + bal.crsp + etf.assets.reduce((sum, a) => sum + bal[a.id], 0) + bal.hsaCash + bal.hsaInv + bridgeReserve + bal.accumulatedDivCash)
+                    });
+                }
+                return res;
+            }, [data, viewMode, calculateBridgePlan]); 
+
+            const targetRow = sim.find(r => r.age === 67);
+            const summaryYear = targetRow ? targetRow.year : (data.config.startYear + (67 - data.config.startAge));
+            
+            return (
+                <div className="flex flex-col h-screen lg:h-screen overflow-hidden bg-slate-50 font-sans">
+                    <div className="bg-white border-b border-slate-200 px-4 lg:px-6 py-3 lg:py-4 flex justify-between items-center shrink-0 shadow-sm z-30">
+                        <div className="flex items-center gap-3 lg:gap-4">
+                            <div className="w-8 h-8 lg:w-10 lg:h-10 bg-indigo-600 rounded-lg flex items-center justify-center text-white shadow-md shadow-indigo-100"><i className="ph ph-strategy text-lg lg:text-xl"></i></div>
+                            <div>
+                                <h1 className="font-bold text-sm lg:text-lg text-slate-800 tracking-tight">UMC 은퇴 시뮬레이터 <span className="hidden lg:inline text-xs bg-indigo-50 text-indigo-600 px-2.5 py-0.5 rounded-full border border-indigo-100 font-bold ml-2">v14.16 Mobile</span></h1>
+                                <p className="text-[10px] lg:text-xs text-slate-400 font-medium truncate max-w-[150px] lg:max-w-none">ETF for Travel Only (4-Phase)</p>
+                            </div>
+                        </div>
+                        <div className="flex gap-2 lg:gap-4 items-center">
+                            <button onClick={()=>setIsSidebarOpen(true)} className="lg:hidden btn btn-secondary px-3 py-1.5 text-xs"><i className="ph ph-sliders text-lg"></i> 설정</button>
+                            <div className="hidden lg:flex bg-slate-100 rounded-lg p-1 text-xs font-bold">
+                                <button onClick={()=>setViewMode('real')} className={`px-3 py-1.5 rounded-md transition-all ${viewMode==='real' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>실질</button>
+                                <button onClick={()=>setViewMode('nominal')} className={`px-3 py-1.5 rounded-md transition-all ${viewMode==='nominal' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>명목</button>
+                            </div>
+                            <div className="hidden lg:block h-6 w-px bg-slate-200 mx-1"></div>
+                            <button onClick={()=>confirm('초기화 하시겠습니까?') && setData(INITIAL_DATA)} className="hidden lg:flex btn btn-secondary"><i className="ph ph-arrow-counter-clockwise"></i> 초기화</button>
+                            <button className="hidden lg:flex btn btn-primary"><i className="ph ph-floppy-disk"></i> 저장하기</button>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-1 flex-col lg:flex-row overflow-hidden relative">
+                        {/* Sidebar (Input Panel) - Mobile Drawer / Desktop Sidebar */}
+                        <div className={`
+                            fixed inset-0 z-50 bg-white transform transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:w-[360px] lg:border-r lg:border-slate-200 lg:flex-shrink-0 flex flex-col
+                            ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+                        `}>
+                            {/* Mobile Sidebar Header */}
+                            <div className="lg:hidden flex justify-between items-center px-4 py-3 border-b border-slate-100 bg-slate-50">
+                                <span className="font-bold text-slate-700">시뮬레이션 설정</span>
+                                <button onClick={()=>setIsSidebarOpen(false)} className="p-2 text-slate-400 hover:text-slate-600"><i className="ph ph-x text-xl"></i></button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto custom-scroll p-4 lg:p-6 flex flex-col gap-6">
+                                {(tab === 'master' || tab === 'umc') && (
+                                    <div className="card bg-indigo-50/50 border-indigo-100">
+                                        <h3 className="section-header text-indigo-800 border-indigo-200"><i className="ph ph-sliders"></i> 은퇴 후 인출 전략 (67세~)</h3>
+                                        <div className="space-y-4">
+                                            {[{k:'r_compass', l:'Compass (주거/보너스)', c:'accent-blue-600'}, {k:'r_umpip', l:'UMPIP (연금/생활)', c:'accent-teal-600'}, {k:'r_etf', l:'ETF (유동성/비상)', c:'accent-purple-600'}].map(o => (
+                                                <div key={o.k}>
+                                                    <div className="flex justify-between text-xs font-bold text-slate-600 mb-1.5"><span>{o.l}</span><span>{data.strategy[o.k]}%</span></div>
+                                                    <input type="range" min="0" max="100" step="1" className={`w-full h-2 bg-white rounded-lg cursor-pointer ${o.c}`} value={data.strategy[o.k]} onChange={e=>update('strategy',o.k,e.target.value)} />
+                                                </div>
+                                            ))}
+                                            <div className="flex justify-between items-center pt-3 border-t border-indigo-200"><span className="text-xs font-bold text-slate-500">합계</span><span className={`text-sm font-bold ${data.strategy.r_compass+data.strategy.r_umpip+data.strategy.r_etf===100 ? 'text-emerald-600':'text-red-500'}`}>{data.strategy.r_compass+data.strategy.r_umpip+data.strategy.r_etf}%</span></div>
+                                        </div>
+                                    </div>
+                                )}
+                                
+                                {tab === 'master' && (
+                                    <>
+                                    <div className="card">
+                                        <h3 className="section-header"><i className="ph ph-globe"></i> 기본 설정</h3>
+                                        <div className="grid grid-cols-2 gap-4 mb-2">
+                                            <div className="input-group"><label className="input-label">가치 기준 연도</label><input type="number" className="input-field bg-yellow-50 text-yellow-800 font-bold border-yellow-200" value={data.config.baseYear} onChange={e=>update('config','baseYear',e.target.value)} /></div>
+                                            <div className="input-group"><label className="input-label">물가 상승률</label><input type="number" className="input-field" step="0.1" value={data.config.inflation} onChange={e=>update('config','inflation',e.target.value)} /></div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="input-group"><label className="input-label">은퇴 목표 나이</label><input type="number" className="input-field" value={data.config.retireAge} onChange={e=>update('config','retireAge',e.target.value)} /></div>
+                                            <div className="input-group"><label className="input-label">은퇴 후 월 생활비</label><input type="number" className="input-field" value={data.expense.living} onChange={e=>update('expense','living',e.target.value)} /></div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="input-group"><label className="input-label">연간 여행</label><input type="number" className="input-field" value={data.expense.travel} onChange={e=>update('expense','travel',e.target.value)} /></div>
+                                            <div className="input-group"><label className="input-label">월 소셜 연금</label><input type="number" className="input-field" value={data.expense.socSec} onChange={e=>update('expense','socSec',e.target.value)} /></div>
+                                        </div>
+                                    </div>
+                                    <div className="card">
+                                        <h3 className="section-header"><i className="ph ph-house"></i> 주택 및 대출 설정</h3>
+                                        <div className="flex flex-col gap-3">
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="input-group"><label className="input-label">구매 목표 (세)</label><input type="number" className="input-field" value={data.house.buyAge} onChange={e=>update('house','buyAge',e.target.value)} /></div>
+                                                <div className="input-group"><label className="input-label">다운페이 (%)</label><input type="number" className="input-field" value={data.house.downPay} onChange={e=>update('house','downPay',e.target.value)} /></div>
+                                            </div>
+                                            <div className="input-group"><label className="input-label">현재 집 시세 (실질)</label><input type="number" className="input-field font-bold text-indigo-700 bg-indigo-50/30" value={data.house.price} onChange={e=>update('house','price',e.target.value)} /></div>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="input-group"><label className="input-label">주택 성장률 (%)</label><input type="number" className="input-field" step="0.1" value={data.house.growth} onChange={e=>update('house','growth',e.target.value)} /></div>
+                                                <div className="input-group"><label className="input-label">모기지 이율 (%)</label><input type="number" className="input-field" step="0.1" value={data.house.mortgageRate} onChange={e=>update('house','mortgageRate',e.target.value)} /></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    </>
+                                )}
+
+                                {tab === 'etf' && (
+                                    <div className="space-y-6">
+                                        <div className="card border-indigo-200 bg-indigo-50/30">
+                                            <h3 className="section-header text-indigo-800"><i className="ph ph-wallet"></i> ETF 초기 자본금 (2026)</h3>
+                                            <div className="input-group">
+                                                <label className="input-label">총 초기 투자금 ($)</label>
+                                                <input type="number" className="input-field font-bold text-lg text-indigo-700" value={data.etf.initialTotal} onChange={e=>update('etf','initialTotal',e.target.value)} />
+                                            </div>
+                                        </div>
+
+                                        <div className="card">
+                                            <h3 className="section-header"><i className="ph ph-coins"></i> 적립 설정</h3>
+                                            <div className="input-group"><label className="input-label">월 기본 적립액 ($)</label><input type="number" className="input-field" value={data.etf.monthly} onChange={e=>update('etf','monthly',e.target.value)} /></div>
+                                            <div className="input-group"><label className="input-label">매년 월 적립 증액분 ($)</label><input type="number" className="input-field" value={data.etf.increase} onChange={e=>update('etf','increase',e.target.value)} /></div>
+                                        </div>
+                                        
+                                        <div className="card">
+                                            <h3 className="section-header"><i className="ph ph-piggy-bank"></i> 추가 적립 (Extra)</h3>
+                                            <div className="flex flex-col gap-2">
+                                                <div className="grid grid-cols-3 gap-2">
+                                                    <input type="number" className="input-field bg-white" placeholder="연도" value={extraYear} onChange={e=>setExtraYear(e.target.value)} />
+                                                    <select className="input-field bg-white" value={extraAsset} onChange={e=>setExtraAsset(e.target.value)}>{data.etf.assets.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                                                    <input type="number" className="input-field bg-white" placeholder="금액" value={extraAmount} onChange={e=>setExtraAmount(e.target.value)} />
+                                                </div>
+                                                <button onClick={addExtraContribution} className="btn btn-sm btn-primary w-full">추가하기</button>
+                                            </div>
+                                            {data.etf.extras.length > 0 && (
+                                                <div className="mt-3 space-y-1 bg-slate-50 p-2 rounded max-h-[80px] overflow-auto custom-scroll">
+                                                    {data.etf.extras.sort((a,b)=>a.year-b.year).map(ex => (
+                                                        <div key={ex.id} className="flex justify-between items-center text-xs">
+                                                            <span>{ex.year}년 <b>{data.etf.assets.find(a=>a.id===ex.assetId)?.name}</b></span>
+                                                            <div className="flex items-center gap-2"><span className="font-mono">{simpleFmt(ex.amount)}</span><button onClick={()=>removeExtraContribution(ex.id)}><i className="ph ph-x text-red-500"></i></button></div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="card">
+                                            <h3 className="section-header"><i className="ph ph-list-plus"></i> 운용 자산 정의</h3>
+                                            <div className="space-y-4 mb-4">
+                                                {data.etf.assets.map(a => (
+                                                    <div key={a.id} className="text-xs border-b border-slate-100 pb-3 last:border-0">
+                                                        <div className="flex justify-between items-center mb-2">
+                                                            <span className="font-bold text-slate-800 text-sm w-16 truncate" title={a.name}>{a.name}</span>
+                                                            <button onClick={()=>removeAsset(a.id)} className="text-red-400 hover:text-red-600 bg-red-50 p-1 rounded"><i className="ph ph-trash"></i></button>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            <div className="flex flex-col gap-1">
+                                                                <span className="text-[10px] font-bold text-slate-500 uppercase">성장률 (Growth)</span>
+                                                                <div className="flex items-center gap-1">
+                                                                    <input type="number" className="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-indigo-600 font-bold bg-white focus:ring-1 focus:ring-indigo-500 outline-none" value={getDisplayRate(a.rate)} onChange={e=>updateAssetRate(a.id, 'rate', e.target.value)} />
+                                                                    <span className="text-[10px] text-slate-400">%</span>
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex flex-col gap-1">
+                                                                <span className="text-[10px] font-bold text-slate-500 uppercase">배당률 (Div)</span>
+                                                                <div className="flex items-center gap-1">
+                                                                    <input type="number" className="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-emerald-600 font-bold bg-white focus:ring-1 focus:ring-emerald-500 outline-none" value={a.dividendRate} onChange={e=>updateAssetRate(a.id, 'dividendRate', e.target.value)} />
+                                                                    <span className="text-[10px] text-slate-400">%</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <div className="pt-3 border-t border-slate-100">
+                                                <div className="flex gap-2 mb-2">
+                                                    <input type="text" className="flex-1 border rounded px-2 py-1 text-xs" placeholder="새 자산명" value={newAsset.name} onChange={e=>setNewAsset({...newAsset, name:e.target.value})} />
+                                                    <input type="number" className="w-16 border rounded px-2 py-1 text-xs text-center" placeholder="성장%" value={newAsset.rate} onChange={e=>setNewAsset({...newAsset, rate:Number(e.target.value)})} />
+                                                </div>
+                                                <button onClick={addNewAsset} className="btn btn-sm btn-secondary w-full" disabled={!newAsset.name}>+ 자산 추가</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                                
+                                {tab === 'umc' && (<div className="card"><h3 className="section-header"><i className="ph ph-bank"></i> UMC 설정</h3><div className="input-group"><label className="input-label">UMC 예상 수익률</label><input type="number" className="input-field" value={getDisplayRate(data.umc.return)} onChange={e=>updateRate('umc','return',e.target.value)} /></div><div className="input-group"><label className="input-label">Pensionable Rate</label><input type="number" className="input-field" step="0.05" value={data.umc.pRate} onChange={e=>update('umc','pRate',e.target.value)} /></div><div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 mt-2"><span className="text-sm font-semibold text-slate-700">보전 플랜 (2027년~)</span><input type="checkbox" className="w-5 h-5 accent-indigo-600 rounded cursor-pointer" checked={data.umc.bojeon} onChange={e=>updateDeep('umc','bojeon',e.target.checked)} /></div><div className="grid grid-cols-2 gap-4 mt-3 pt-3 border-t border-slate-100"><div className="input-group"><label className="input-label">Compass 기여율 (%)</label><input type="number" className="input-field" step="0.1" value={data.umc.compassRate} onChange={e=>update('umc','compassRate',e.target.value)} disabled={data.umc.bojeon} style={{opacity: data.umc.bojeon ? 0.5 : 1}} /></div><div className="input-group"><label className="input-label">UMPIP 기여율 (%)</label><input type="number" className="input-field" step="0.1" value={data.umc.umpipRate} onChange={e=>update('umc','umpipRate',e.target.value)} /></div></div></div>)}
+                                {tab === 'hsa' && (<div className="card"><h3 className="section-header"><i className="ph ph-first-aid"></i> HSA 설정</h3><div className="input-group"><label className="input-label">현재 현금 ($)</label><input type="number" className="input-field" value={data.hsa.cash} onChange={e=>update('hsa','cash',e.target.value)} /></div><div className="input-group"><label className="input-label">현재 투자액 ($)</label><input type="number" className="input-field" value={data.hsa.invest} onChange={e=>update('hsa','invest',e.target.value)} /></div><div className="input-group"><label className="input-label">예상 수익률</label><input type="number" className="input-field" value={getDisplayRate(data.hsa.return)} onChange={e=>updateRate('hsa','return',e.target.value)} /></div><div className="input-group"><label className="input-label">연간 불입액 ($)</label><input type="number" className="input-field" value={data.hsa.inflow} onChange={e=>update('hsa','inflow',e.target.value)} /></div></div>)}
+                                {tab === 'seca' && (<div className="card"><h3 className="section-header"><i className="ph ph-calculator"></i> SECA 설정</h3><div className="input-group"><label className="input-label">Health Flex (월 공제)</label><input type="number" className="input-field" value={data.expense.flexMonthly} onChange={e=>update('expense','flexMonthly',e.target.value)} /></div></div>)}
+                                
+                                <div className="lg:hidden h-20"></div> {/* Spacer for scrolling */}
+                            </div>
+                            
+                            {/* Mobile Bottom Action Bar */}
+                            <div className="lg:hidden absolute bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-4 flex gap-3 shadow-lg">
+                                <button onClick={()=>confirm('초기화?') && setData(INITIAL_DATA)} className="flex-1 btn btn-secondary text-xs">초기화</button>
+                                <button onClick={()=>setIsSidebarOpen(false)} className="flex-[2] btn btn-primary">설정 완료</button>
+                            </div>
+                        </div>
+
+                        {/* Main Content (Charts & Tables) */}
+                        <div className="flex-1 flex flex-col min-w-0 bg-slate-50/50 overflow-hidden relative">
+                            <div className="bg-white px-4 lg:px-8 pt-2 border-b border-slate-200 z-20 shadow-sm overflow-x-auto whitespace-nowrap scrollbar-hide">
+                                <div className="flex gap-6 lg:gap-8 min-w-max">
+                                    {[{id:'master', l:'마스터 플랜', i:'crown'},{id:'umc', l:'UMC Plan', i:'bank'},{id:'etf', l:'ETF Strategy', i:'chart-line-up'},{id:'hsa', l:'HSA', i:'first-aid'},{id:'seca', l:'SECA Tax', i:'receipt'}].map(t => (
+                                        <button key={t.id} onClick={()=>setTab(t.id)} className={`pb-3 lg:pb-4 text-xs lg:text-sm font-bold flex items-center gap-1.5 lg:gap-2 border-b-[3px] transition-all ${tab===t.id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
+                                            <i className={`ph ph-${t.i} text-base lg:text-lg`}></i> {t.l}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto custom-scroll p-4 lg:p-8">
+                                {tab === 'master' && (
+                                    <div className="max-w-[1600px] mx-auto space-y-6">
+                                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">{[{l:'Housing Asset', v:(targetRow?.v_compass || 0) + (targetRow?.v_etf_tot || 0), s:'Compass + ETF', c:'blue'}, {l:'Living Income', v:targetRow?.v_umpip, s:'Social + UMPIP', c:'teal'}, {l:'Medical Reserve', v:targetRow?.v_hsa_tot, s:'HSA Total', c:'emerald'}, {l:'Travel Fund', v:targetRow?.v_etf_tot, s:'ETF Surplus', c:'purple'}].map((d,i) => (<div key={i} className={`card bg-${d.c}-50 border-${d.c}-100 p-4`}><div className={`text-[10px] lg:text-xs font-bold text-${d.c}-500 uppercase tracking-wider mb-1`}>{d.l}</div><div className="text-[10px] lg:text-xs text-slate-500 mb-2">{d.s}</div><div className={`font-bold text-base lg:text-lg text-${d.c}-700 truncate`}>{fmt(d.v||0, summaryYear)}</div></div>))}</div>
+                                        <div className="card h-[350px] lg:h-[450px] flex flex-col"><div className="flex justify-between items-center mb-4"><h3 className="section-header border-none mb-0 pb-0 text-sm lg:text-base">통합 자산 시뮬레이션 {viewMode==='real' && <span className="hidden lg:inline text-xs font-normal text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded ml-2">실질 가치 (Real Value)</span>}</h3></div><div className="flex-1 min-h-0"><ResponsiveContainer><AreaChart data={sim} margin={{top:10, right:10, bottom:0, left:0}}><defs><linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.6}/><stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/></linearGradient><linearGradient id="gU" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#14b8a6" stopOpacity={0.6}/><stop offset="95%" stopColor="#14b8a6" stopOpacity={0}/></linearGradient><linearGradient id="gE" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#a855f7" stopOpacity={0.6}/><stop offset="95%" stopColor="#a855f7" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" /><XAxis dataKey="year" tick={{fontSize:11, fill:'#64748b'}} tickLine={false} axisLine={false} /><YAxis tickFormatter={v=>`${v/1000}k`} tick={{fontSize:11, fill:'#64748b'}} tickLine={false} axisLine={false} width={35} /><Tooltip formatter={(v, n, props) => fmt(v, props.payload.year)} /><Area type="monotone" dataKey="v_compass" stackId="1" stroke="#2563eb" fill="url(#gC)" name="Compass" /><Area type="monotone" dataKey="v_umpip" stackId="1" stroke="#0d9488" fill="url(#gU)" name="UMPIP" /><Area type="monotone" dataKey="v_etf_tot" stackId="1" stroke="#9333ea" fill="url(#gE)" name="ETF Total" /><Area type="monotone" dataKey="v_bridge_reserve" stackId="1" stroke="#eab308" fill="url(#gE)" name="Bridge Rsrv" /><Area type="monotone" dataKey="v_hsa_tot" stackId="1" stroke="#10b981" fill="#10b981" name="HSA Total" /></AreaChart></ResponsiveContainer></div></div>
+                                        <div className="table-container"><h3 className="section-header px-4 lg:px-6 pt-4 lg:pt-5 border-none mb-0 text-sm lg:text-base">연도별 상세 자산 및 지출 ({viewMode==='real'?'실질':'명목'} 단위: $)</h3><div className="overflow-x-auto max-h-[500px] lg:max-h-[600px] custom-scroll"><table className="data-table"><colgroup><col className="w-[50px]" /><col className="w-[40px]" /><col className="w-[90px]" /><col className="w-[90px]" /><col className="w-[80px]" /><col className="w-[90px]" /><col className="w-[80px]" /><col className="w-[90px]" /><col className="w-[100px]" /><col className="w-[90px]" /><col className="w-[80px]" /><col className="w-[80px]" /><col className="w-[90px]" /></colgroup><thead><tr><th>연도</th><th>나이</th><th className="bg-blue-50 text-blue-900">Compass</th><th className="bg-teal-50 text-teal-900">UMPIP</th><th>CRSP</th><th className="bg-purple-50 text-purple-900">ETF 합계</th><th className="bg-yellow-50 text-yellow-900">Bridge Rsrv</th><th className="bg-emerald-50 text-emerald-900">HSA 합계</th><th className="bg-red-50 text-red-900">주거 지출</th><th className="bg-orange-50 text-orange-900">부족분</th><th>모기지 원금</th><th>모기지 이자</th><th>재산세/유지비</th></tr></thead><tbody>{sim.map(row=>(<tr key={row.year} className={row.age === 67 ? 'bg-orange-50/50 font-semibold' : ''}><td className="font-bold text-slate-800">{row.year}</td><td>{row.age}</td><td className="bg-blue-50/30 text-blue-700 font-medium">{fmt(row.v_compass, row.year)}</td><td className="bg-teal-50/30 text-teal-700 font-medium">{fmt(row.v_umpip, row.year)}</td><td className="text-slate-500">{fmt(row.v_crsp, row.year)}</td><td className="bg-purple-50/30 text-purple-700 font-medium">{fmt(row.v_etf_tot, row.year)}</td><td className="bg-yellow-50/30 text-yellow-700 font-bold">{fmt(row.v_bridge_reserve, row.year)}</td><td className="bg-emerald-50/30 text-emerald-700 font-medium">{fmt(row.v_hsa_tot, row.year)}</td><td className="font-bold text-red-600 bg-red-50/50">{fmt(row.exp_housing_total, row.year)}</td><td className="font-bold text-orange-600 bg-orange-50/30">{fmt(row.exp_living_deficit, row.year)}</td><td className="text-slate-400">{fmt(row.exp_mortgage_principal, row.year)}</td><td className="text-slate-400">{fmt(row.exp_mortgage_interest, row.year)}</td><td className="text-slate-500">{fmt(row.exp_house_tax + row.exp_house_maint, row.year)}</td></tr>))}</tbody></table></div></div>
+                                    </div>
+                                )}
+                                
+                                {tab === 'umc' && (<div className="space-y-6 max-w-[1600px] mx-auto h-full flex flex-col"><div className="card h-[350px] lg:h-[400px]"><h3 className="section-header">UMC 자산 추이</h3><ResponsiveContainer width="100%" height="90%"><AreaChart data={sim}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" /><XAxis dataKey="year" tick={{fontSize:11}} /><YAxis tickFormatter={v=>`${v/1000}k`} tick={{fontSize:11}} width={35} /><Tooltip formatter={(v, n, props) => fmt(v, props.payload.year)} /><Legend /><Area type="monotone" dataKey="v_compass" stackId="1" stroke="#2563eb" fill="#3b82f6" name="Compass" /><Area type="monotone" dataKey="v_umpip" stackId="1" stroke="#0d9488" fill="#14b8a6" name="UMPIP" /><Area type="monotone" dataKey="v_crsp" stackId="1" stroke="#64748b" fill="#94a3b8" name="CRSP" /></AreaChart></ResponsiveContainer></div><div className="table-container flex-1"><div className="overflow-auto h-full custom-scroll"><table className="data-table"><thead><tr><th>연도</th><th>나이</th><th className="w-[20%]">수입</th><th className="w-[15%] text-slate-500">Pensionable Pay</th><th className="w-[25%] bg-blue-50">Compass (잔고/원금+수익)</th><th className="w-[25%] bg-teal-50">UMPIP (잔고/원금+수익)</th><th className="w-[15%]">CRSP (잔고/원금+수익)</th></tr></thead><tbody>{sim.map((row, idx)=>{
+                                    const prevRow = idx > 0 ? sim[idx-1] : null;
+                                    const getDetail = (key, pKey) => {
+                                        const currPrin = row[pKey];
+                                        const prevPrin = prevRow ? prevRow[pKey] : 0;
+                                        const annualContrib = currPrin - prevPrin;
+                                        const prevVal = prevRow ? prevRow[key] : 0; 
+                                        const yieldStr = getAnnualYield(row[key], prevVal, annualContrib);
+                                        const profit = row[key] - row[pKey];
+                                        return (
+                                            <div className="text-[10px] text-slate-500 mt-1 leading-tight flex flex-col items-center">
+                                                <div className="flex gap-1 flex-wrap justify-center">
+                                                    <span title="원금">원: {fmt(currPrin, row.year)}</span>
+                                                    <span className="text-slate-300 hidden lg:inline">+</span>
+                                                    <span title="수익금" className={`${profit>=0?'text-red-500':'text-blue-500'}`}>수: {fmt(profit, row.year)}</span>
+                                                </div>
+                                                <div className={`font-bold mt-0.5 ${yieldStr.includes('+') ? 'text-red-500' : 'text-blue-500'}`}>연수익: {yieldStr}</div>
+                                            </div>
+                                        );
+                                    };
+                                    return (
+                                        <tr key={row.year}><td>{row.year}</td><td>{row.age}</td><td><div className="font-bold text-slate-800">{fmt(row.inc_total, row.year)}</div></td><td className="text-slate-500">{fmt(row.val_pensionable, row.year)}</td>
+                                        <td className="bg-blue-50/30">
+                                            <EditableCell value={Math.round(row.v_compass)} displayValue={fmt(row.v_compass, row.year)} onChange={(val) => setOverride(row.year, 'compass', val)} isOverridden={data.overrides?.[`${row.year}_compass`] !== undefined} />
+                                            {getDetail('v_compass', 'p_compass')}
+                                        </td>
+                                        <td className="bg-teal-50/30">
+                                            <EditableCell value={Math.round(row.v_umpip)} displayValue={fmt(row.v_umpip, row.year)} onChange={(val) => setOverride(row.year, 'umpip', val)} isOverridden={data.overrides?.[`${row.year}_umpip`] !== undefined} />
+                                            {getDetail('v_umpip', 'p_umpip')}
+                                        </td>
+                                        <td className="font-bold text-slate-500">
+                                            {fmt(row.v_crsp, row.year)}
+                                            {getDetail('v_crsp', 'p_crsp')}
+                                        </td></tr>
+                                    );
+                                })}</tbody></table></div></div></div>)}
+                                {tab === 'hsa' && (<div className="space-y-6 max-w-[1600px] mx-auto"><div className="card h-[350px] lg:h-[400px]"><h3 className="section-header">HSA</h3><ResponsiveContainer width="100%" height="90%"><AreaChart data={sim}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="year" tick={{fontSize:11}} /><YAxis tickFormatter={v=>`${v/1000}k`} tick={{fontSize:11}} width={35} /><Tooltip formatter={(v, n, props) => fmt(v, props.payload.year)} /><Legend /><Area type="monotone" stackId="1" dataKey="v_hsa_cash" name="현금" fill="#cbd5e1" stroke="#94a3b8" /><Area type="monotone" stackId="1" dataKey="v_hsa_inv" name="투자" fill="#10b981" stroke="#059669" /></AreaChart></ResponsiveContainer></div><div className="table-container"><div className="overflow-auto h-[500px] custom-scroll"><table className="data-table"><colgroup><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[25%]" /><col className="w-[25%]" /><col className="w-[30%]" /></colgroup><thead><tr><th>연도</th><th>나이</th><th>현금 보유액</th><th>투자 자산액</th><th>총 자산</th></tr></thead><tbody>{sim.map(row=>(<tr key={row.year}><td>{row.year}</td><td>{row.age}</td><td className="text-slate-500"><EditableCell value={Math.round(row.v_hsa_cash)} displayValue={fmt(row.v_hsa_cash, row.year)} onChange={(val) => setOverride(row.year, 'hsa_cash', val)} isOverridden={data.overrides?.[`${row.year}_hsa_cash`] !== undefined} /></td><td className="text-emerald-600 font-bold"><EditableCell value={Math.round(row.v_hsa_inv)} displayValue={fmt(row.v_hsa_inv, row.year)} onChange={(val) => setOverride(row.year, 'hsa_inv', val)} isOverridden={data.overrides?.[`${row.year}_hsa_inv`] !== undefined} /></td><td className="font-bold">{fmt(row.v_hsa_tot, row.year)}</td></tr>))}</tbody></table></div></div></div>)}
+                                {tab === 'seca' && (<div className="space-y-6 max-w-[1600px] mx-auto"><div className="card bg-orange-50 border-orange-100 p-4 lg:p-6"><h3 className="section-header text-orange-800 border-orange-200"><i className="ph ph-warning"></i> SECA 세금 분석</h3><p className="text-xs lg:text-sm text-orange-800 font-medium">목회자 세금 계산 로직: ( (명목연봉 - Flex) + (사택평가액) ) x 0.9235 (SECA Tax Base) = SECA 기준액</p></div><div className="table-container"><div className="overflow-auto h-[600px] custom-scroll"><table className="data-table" style={{width: '100%'}}><thead><tr><th>연도</th><th>명목 연봉</th><th>Flex 공제</th><th>사택평가액</th><th className="bg-slate-100 text-slate-700">예상 SECA(15.3%, 사택제외)</th><th className="bg-orange-100 text-orange-900">예상 SECA (15.3%)</th></tr></thead><tbody>{sim.filter(r=>!r.retired && r.inc_salary > 0).map(row=>(<tr key={row.year}><td>{row.year}</td><td>{fmt(row.inc_salary, row.year)}</td><td className="text-red-400">-{fmt(data.expense.flexMonthly*12, row.year)}</td><td className="text-blue-500">+{simpleFmt(row.val_parsonage)}</td><td className="font-medium bg-slate-50 text-slate-600">{fmt(row.tax_seca_salary_only, row.year)}</td><td className="font-bold text-orange-700 bg-orange-50">{fmt(row.tax_seca, row.year)}</td></tr>))}</tbody></table></div></div></div>)}
+
+                                {tab === 'etf' && (
+                                    <div className="space-y-6 max-w-[1600px] mx-auto h-full flex flex-col">
+                                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+                                            {data.etf.phases.map((phase) => (
+                                                <div key={phase.id} className={`phase-card bg-white border-${phase.color}-200`}>
+                                                    <div className={`phase-badge bg-${phase.color}-100 text-${phase.color}-700`}>{phase.name}</div>
+                                                    <div className="mt-6 mb-2">
+                                                        <div className="flex items-center gap-2 mb-2">
+                                                            <span className="text-xs font-bold text-slate-500">기간:</span>
+                                                            <input type="number" className="w-16 border rounded px-1 py-0.5 text-xs text-center" value={phase.startYear} onChange={e=>updatePhaseYear(phase.id,'startYear',e.target.value)} />
+                                                            <span className="text-xs text-slate-400">~</span>
+                                                            <input type="number" className="w-16 border rounded px-1 py-0.5 text-xs text-center" value={phase.endYear} onChange={e=>updatePhaseYear(phase.id,'endYear',e.target.value)} />
+                                                        </div>
+                                                        <p className="text-[10px] text-slate-400 mb-3 min-h-[15px]">{getPhaseDesc(phase, data.etf.assets)}</p>
+                                                        <div className="space-y-1.5 border-t border-dashed border-slate-100 pt-2">
+                                                            {data.etf.assets.map(a => (
+                                                                <div key={a.id} className="flex items-center justify-between text-xs">
+                                                                    <span className="text-slate-600 font-medium truncate w-16" title={a.name}>{a.name}</span>
+                                                                    <div className="flex items-center gap-1">
+                                                                        <span className="text-[10px] text-slate-400 mr-1">비중</span>
+                                                                        <input type="number" className={`w-10 text-right border rounded px-1 py-0.5 font-bold ${phase.alloc[a.id]>0 ? `text-${phase.color}-600 bg-${phase.color}-50 border-${phase.color}-200` : 'text-slate-300 bg-slate-50'}`} value={phase.alloc[a.id]||0} onChange={e=>updatePhaseAlloc(phase.id, a.id, e.target.value)} />
+                                                                        <span className="text-[10px] text-slate-400 w-3">%</span>
+                                                                        
+                                                                        <div className="flex items-center ml-2 border-l border-slate-200 pl-2">
+                                                                            <span className="text-[10px] text-slate-400 mr-1" title="재투자율">R%</span>
+                                                                            <input type="number" min="0" max="100" className={`w-10 text-right border rounded px-1 py-0.5 font-bold ${phase.reinvestRates?.[a.id] > 0 ? 'text-indigo-600 bg-indigo-50 border-indigo-200' : 'text-slate-400 bg-slate-50'}`} value={phase.reinvestRates?.[a.id] ?? 100} onChange={e=>updatePhaseReinvest(phase.id, a.id, e.target.value)} />
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        <div className="card h-[350px] lg:h-[400px]"><h3 className="section-header">ETF 포트폴리오 성장 추이 (리밸런싱 적용)</h3><ResponsiveContainer width="100%" height="90%"><AreaChart data={sim}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" /><XAxis dataKey="year" tick={{fontSize:11}} /><YAxis tickFormatter={v=>`${v/1000}k`} tick={{fontSize:11}} width={35} /><Tooltip formatter={(v, n, props) => fmt(v, props.payload.year)} /><Legend />{data.etf.assets.map((a, idx) => (<Area key={a.id} type="monotone" dataKey={`v_${a.id}`} stackId="1" stroke={`hsl(${idx*60}, 70%, 50%)`} fill={`hsl(${idx*60}, 70%, 70%)`} name={a.name} />))}</AreaChart></ResponsiveContainer></div>
+                                        <div className="table-container flex-1"><div className="overflow-auto h-full custom-scroll"><table className="data-table"><thead><tr><th>연도</th><th className="w-[30px]"></th>{data.etf.assets.map(a => (<th key={a.id} className="min-w-[150px]">{a.name} (잔고/원금+수익/연수익%)</th>))}<th className="bg-indigo-50 min-w-[150px]">총 합계 (배당/현금흐름)</th></tr></thead><tbody>{sim.map((row, idx)=>{
+                                            const prevRow = idx > 0 ? sim[idx-1] : null;
+                                            return (<tr key={row.year} className={data.etf.phases.some(p => p.startYear === row.year) ? 'bg-amber-50' : ''}><td>{row.year}</td><td></td>{data.etf.assets.map(a => {
+                                                const prevVal = prevRow ? prevRow[`v_${a.id}`] : 0;
+                                                const prevPrin = prevRow ? prevRow[`p_${a.id}`] : 0;
+                                                const currPrin = row[`p_${a.id}`];
+                                                const annualContrib = currPrin - prevPrin;
+                                                const yieldStr = getAnnualYield(row[`v_${a.id}`], prevVal, annualContrib);
+                                                const profit = row[`v_${a.id}`] - row[`p_${a.id}`];
+                                                return (<td key={a.id}>
+                                                    <EditableCell value={Math.round(row[`v_${a.id}`])} displayValue={fmt(row[`v_${a.id}`], row.year)} onChange={(val) => setOverride(row.year, a.id, val)} isOverridden={data.overrides?.[`${row.year}_${a.id}`] !== undefined} />
+                                                    <div className="text-[10px] text-slate-500 mt-1 leading-tight flex flex-col items-center">
+                                                        <div className="flex gap-1 flex-wrap justify-center">
+                                                            <span title="원금">원: {fmt(currPrin, row.year)}</span>
+                                                            <span className="text-slate-300 hidden lg:inline">+</span>
+                                                            <span title="수익금" className={`${profit>=0?'text-red-500':'text-blue-500'}`}>수: {fmt(profit, row.year)}</span>
+                                                        </div>
+                                                        <div className={`font-bold mt-0.5 ${yieldStr.includes('+') ? 'text-red-500' : 'text-blue-500'}`}>연수익: {yieldStr}</div>
+                                                    </div>
+                                                </td>)
+                                            })}<td className="font-bold text-indigo-700 bg-indigo-50/30">
+                                                <div>{fmt(row.v_etf_tot, row.year)}</div>
+                                                <div className="text-[10px] font-normal text-slate-500 mt-1 flex flex-col gap-0.5">
+                                                    <div className="flex justify-between w-full px-2"><span>연간 발생 배당금:</span><span className="text-emerald-600 font-bold">+{fmt(row.div_generated_annual, row.year)}</span></div>
+                                                    <div className="flex justify-between w-full px-2"><span>현금 수취분 (In):</span><span className="text-blue-600 font-bold">+{fmt(row.div_cash_annual, row.year)}</span></div>
+                                                    {row.retired && row.travel_used_from_cash > 0 && (
+                                                        <div className="flex justify-between w-full px-2"><span>여행비 지출 (Out):</span><span className="text-red-500 font-bold">-{fmt(row.travel_used_from_cash, row.year)}</span></div>
+                                                    )}
+                                                    <div className="flex justify-between w-full px-2 border-t border-indigo-200 pt-0.5"><span>누적 배당 현금:</span><span className="text-amber-600 font-bold">{fmt(row.v_accumulated_div_cash, row.year)}</span></div>
+                                                </div>
+                                            </td></tr>);
+                                        })}</tbody></table></div></div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<ErrorBoundary><App /></ErrorBoundary>);
+    </script>
+</body>
+</html>
